@@ -1,0 +1,23 @@
+services:
+  mongodb:
+    image: mongo:7
+    container_name: wa_gateway_mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - wa_gateway_mongo_data:/data/db
+
+  redis:
+    image: redis:7-alpine
+    container_name: wa_gateway_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - wa_gateway_redis_data:/data
+
+volumes:
+  wa_gateway_mongo_data:
+  wa_gateway_redis_data:

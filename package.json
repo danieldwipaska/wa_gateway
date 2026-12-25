@@ -1,0 +1,40 @@
+{
+  "name": "wa-gateway-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-hosted Multi-Session WhatsApp API Gateway (Baileys + Official Meta Cloud API) built with NestJS, BullMQ, MongoDB, and Vite TypeScript.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c cyan,magenta \"npm run dev --workspace=@wa-gateway/api\" \"npm run dev --workspace=@wa-gateway/web\"",
+    "dev:api": "npm run dev --workspace=@wa-gateway/api",
+    "dev:web": "npm run dev --workspace=@wa-gateway/web",
+    "build": "npm run build --workspace=@wa-gateway/shared && npm run build --workspace=@wa-gateway/api && npm run build --workspace=@wa-gateway/web",
+    "build:shared": "npm run build --workspace=@wa-gateway/shared",
+    "build:api": "npm run build --workspace=@wa-gateway/api",
+    "build:web": "npm run build --workspace=@wa-gateway/web",
+    "start:api": "npm run start:prod --workspace=@wa-gateway/api",
+    "test": "npm run test --workspace=@wa-gateway/api",
+    "typecheck": "npm run typecheck --workspace=@wa-gateway/shared && npm run typecheck --workspace=@wa-gateway/api && npm run typecheck --workspace=@wa-gateway/web",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  },
+  "engines": {
+    "node": ">=18.18.0"
+  },
+  "license": "MIT",
+  "allowScripts": {
+    "esbuild@0.25.12": true,
+    "fsevents@2.3.3": true,
+    "msgpackr-extract@3.0.7": true,
+    "@scarf/scarf": false,
+    "@whiskeysockets/baileys": false,
+    "protobufjs": false
+  }
+}
