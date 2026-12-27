@@ -20,6 +20,8 @@ import { EventsGateway } from './modules/events/events.gateway';
 import { AuthService } from './modules/auth/auth.service';
 import { AuthController } from './modules/auth/auth.controller';
 import { JwtAuthGuard } from './modules/auth/jwt-auth.guard';
+import { RolesGuard } from './modules/auth/roles.guard';
+import { AuthRateLimitGuard } from './modules/auth/auth-rate-limit.guard';
 import { ApiKeyGuard } from './modules/auth/api-key.guard';
 import { ApiKeysService } from './modules/api-keys/api-keys.service';
 import { ApiKeysController } from './modules/api-keys/api-keys.controller';
@@ -84,12 +86,24 @@ import {
     JwtModule.registerAsync({
       global: true,
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        secret:
-          config.get<string>('JWT_SECRET') ||
-          'dev_jwt_secret_change_me_in_production_minimum_32_chars',
-        signOptions: { expiresIn: '24h' },
-      }),
+      useFactory: (config: ConfigService) => {
+        const isProd = config.get<string>('NODE_ENV') === 'production';
+        const configured = config.get<string>('JWT_SECRET')?.trim() || '';
+        const isDefaultDevSecret = configured.startsWith('dev_jwt_secret_');
+
+        if (isProd && (configured.length < 32 || isDefaultDevSecret)) {
+          throw new Error(
+            'JWT_SECRET must be set to a strong secret (minimum 32 chars) in production.',
+          );
+        }
+
+        return {
+          secret:
+            configured ||
+            'dev_jwt_secret_change_me_in_production_minimum_32_chars',
+          signOptions: { expiresIn: '24h' },
+        };
+      },
     }),
   ],
   controllers: [
@@ -106,6 +120,8 @@ import {
     EventsGateway,
     AuthService,
     JwtAuthGuard,
+    RolesGuard,
+    AuthRateLimitGuard,
     ApiKeyGuard,
     ApiKeysService,
     WebhooksService,

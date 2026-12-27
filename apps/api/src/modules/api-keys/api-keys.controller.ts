@@ -8,7 +8,12 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiTags,
+} from '@nestjs/swagger';
 import {
   IsArray,
   IsBoolean,
@@ -18,24 +23,36 @@ import {
   Max,
   Min,
 } from 'class-validator';
-import { ApiKeyScope } from '@wa-gateway/shared';
+import { ALL_API_KEY_SCOPES, ApiKeyScope } from '@wa-gateway/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ApiKeysService } from './api-keys.service';
 
 class CreateApiKeyDto {
+  @ApiProperty({ example: 'Backend Order Service' })
   @IsString()
   name: string;
 
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['wa-primary'],
+    description: 'Restrict key to specific session IDs (empty = all sessions)',
+  })
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
   allowedSessionIds?: string[];
 
+  @ApiPropertyOptional({
+    enum: ALL_API_KEY_SCOPES,
+    isArray: true,
+    example: ['messages:send', 'messages:read'],
+  })
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
   scopes?: ApiKeyScope[];
 
+  @ApiPropertyOptional({ example: 60, minimum: 1, maximum: 1000 })
   @IsOptional()
   @IsInt()
   @Min(1)
@@ -44,6 +61,7 @@ class CreateApiKeyDto {
 }
 
 class ToggleApiKeyDto {
+  @ApiProperty({ example: true })
   @IsBoolean()
   isActive: boolean;
 }

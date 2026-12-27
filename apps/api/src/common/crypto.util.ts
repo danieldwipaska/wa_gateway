@@ -8,9 +8,13 @@ function getMasterKey(): Buffer {
     process.env.JWT_SECRET?.trim() ||
     '';
 
-  if (process.env.NODE_ENV === 'production' && raw.length < 32) {
+  const isDefaultDevKey =
+    raw.startsWith('dev_master_encryption_key_') ||
+    raw.startsWith('dev_jwt_secret_');
+
+  if (process.env.NODE_ENV === 'production' && (raw.length < 32 || isDefaultDevKey)) {
     throw new Error(
-      'MASTER_ENCRYPTION_KEY (minimum 32 chars) is required in production.',
+      'MASTER_ENCRYPTION_KEY (minimum 32 chars, non-default) is required in production.',
     );
   }
 

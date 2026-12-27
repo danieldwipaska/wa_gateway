@@ -9,7 +9,12 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiTags,
+} from '@nestjs/swagger';
 import {
   IsArray,
   IsBoolean,
@@ -17,20 +22,31 @@ import {
   IsString,
   IsUrl,
 } from 'class-validator';
-import { WebhookEventType } from '@wa-gateway/shared';
+import { ALL_WEBHOOK_EVENTS, WebhookEventType } from '@wa-gateway/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { WebhooksService } from './webhooks.service';
 
 class CreateWebhookDto {
+  @ApiProperty({ example: 'Order Notifications' })
   @IsString()
   name: string;
 
+  @ApiProperty({
+    example: '*',
+    description: 'Target session ID or "*" for all sessions',
+  })
   @IsString()
   sessionId: string;
 
+  @ApiProperty({ example: 'https://example.com/webhooks/whatsapp' })
   @IsUrl({ require_tld: false })
   url: string;
 
+  @ApiPropertyOptional({
+    enum: ALL_WEBHOOK_EVENTS,
+    isArray: true,
+    example: ['message.inbound', 'message.failed'],
+  })
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
@@ -38,6 +54,7 @@ class CreateWebhookDto {
 }
 
 class ToggleWebhookDto {
+  @ApiProperty({ example: true })
   @IsBoolean()
   isActive: boolean;
 }

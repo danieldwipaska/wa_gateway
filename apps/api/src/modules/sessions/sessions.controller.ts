@@ -10,62 +10,94 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiProperty,
+  ApiPropertyOptional,
+  ApiTags,
+} from '@nestjs/swagger';
 import { IsIn, IsObject, IsOptional, IsString } from 'class-validator';
 import { AntiBanConfig, SessionEngine } from '@wa-gateway/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { SessionsService } from './sessions.service';
 
 class CreateSessionDto {
+  @ApiProperty({ example: 'wa-primary' })
   @IsString()
   sessionId: string;
 
+  @ApiProperty({ example: 'Primary Customer Support' })
   @IsString()
   name: string;
 
+  @ApiProperty({ enum: ['baileys', 'meta_cloud'], example: 'baileys' })
   @IsIn(['baileys', 'meta_cloud'])
   engine: SessionEngine;
 
+  @ApiPropertyOptional({ example: '123456789012345' })
   @IsOptional()
   @IsString()
   metaPhoneNumberId?: string;
 
+  @ApiPropertyOptional({ example: '987654321098765' })
   @IsOptional()
   @IsString()
   metaWabaId?: string;
 
+  @ApiPropertyOptional({ example: 'EAAG...' })
   @IsOptional()
   @IsString()
   metaAccessToken?: string;
 
+  @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: true,
+    example: {
+      maxMessagesPerMinute: 20,
+      minDelayMs: 800,
+      maxDelayMs: 2500,
+      simulateTyping: true,
+      autoPauseOnDisconnect: true,
+      otpTtlSeconds: 120,
+    },
+  })
   @IsOptional()
   @IsObject()
   antiBan?: Partial<AntiBanConfig>;
 }
 
 class UpdateSessionDto {
+  @ApiPropertyOptional({ example: 'Updated Session Name' })
   @IsOptional()
   @IsString()
   name?: string;
 
+  @ApiPropertyOptional({ example: '123456789012345' })
   @IsOptional()
   @IsString()
   metaPhoneNumberId?: string;
 
+  @ApiPropertyOptional({ example: '987654321098765' })
   @IsOptional()
   @IsString()
   metaWabaId?: string;
 
+  @ApiPropertyOptional({ example: 'EAAG...' })
   @IsOptional()
   @IsString()
   metaAccessToken?: string;
 
+  @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: true,
+  })
   @IsOptional()
   @IsObject()
   antiBan?: Partial<AntiBanConfig>;
 }
 
 class PairingCodeDto {
+  @ApiProperty({ example: '6281234567890' })
   @IsString()
   phoneNumber: string;
 }

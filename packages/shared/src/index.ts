@@ -1,5 +1,22 @@
 export type SessionEngine = 'baileys' | 'meta_cloud';
 
+export type OAuthProvider = 'github' | 'google';
+
+export type AdminRole = 'super_admin' | 'operator';
+
+export interface AdminUserSummary {
+  id: string;
+  email: string;
+  name: string;
+  role: AdminRole;
+  isActive: boolean;
+  avatarUrl?: string;
+  oauthProvider?: OAuthProvider;
+  githubUsername?: string;
+  lastLoginAt?: string;
+  createdAt?: string;
+}
+
 export type SessionStatus =
   | 'stopped'
   | 'initializing'

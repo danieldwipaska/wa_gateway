@@ -14,6 +14,8 @@ import {
 import {
   ApiBearerAuth,
   ApiHeader,
+  ApiProperty,
+  ApiPropertyOptional,
   ApiSecurity,
   ApiTags,
 } from '@nestjs/swagger';
@@ -43,55 +45,78 @@ import { Message, MessageDocument } from '../../schemas/message.schema';
 import { OUTBOUND_QUEUE, WEBHOOK_QUEUE } from '../../common/queues.constants';
 
 class SendMessageDto {
+  @ApiProperty({ example: 'wa-primary' })
   @IsString()
   sessionId: string;
 
+  @ApiProperty({ example: '6281234567890' })
   @IsString()
   to: string;
 
+  @ApiProperty({
+    enum: ['text', 'image', 'document', 'template'],
+    example: 'text',
+  })
   @IsIn(['text', 'image', 'document', 'template'])
   type: MessageType;
 
+  @ApiPropertyOptional({
+    enum: ['otp', 'transactional', 'broadcast'],
+    example: 'transactional',
+  })
   @IsOptional()
   @IsIn(['otp', 'transactional', 'broadcast'])
   lane?: MessageLane;
 
+  @ApiPropertyOptional({ example: 'Hello from WA Gateway!' })
   @IsOptional()
   @IsString()
   text?: string;
 
+  @ApiPropertyOptional({ example: 'https://example.com/image.png' })
   @IsOptional()
   @IsString()
   mediaUrl?: string;
 
+  @ApiPropertyOptional({ description: 'Base64-encoded media payload' })
   @IsOptional()
   @IsString()
   mediaBase64?: string;
 
+  @ApiPropertyOptional({ example: 'image/png' })
   @IsOptional()
   @IsString()
   mimetype?: string;
 
+  @ApiPropertyOptional({ example: 'invoice.pdf' })
   @IsOptional()
   @IsString()
   filename?: string;
 
+  @ApiPropertyOptional({ example: 'Your order receipt' })
   @IsOptional()
   @IsString()
   caption?: string;
 
+  @ApiPropertyOptional({ example: 'otp_verification' })
   @IsOptional()
   @IsString()
   templateName?: string;
 
+  @ApiPropertyOptional({ example: 'en_US' })
   @IsOptional()
   @IsString()
   templateLanguage?: string;
 
+  @ApiPropertyOptional({
+    type: 'array',
+    items: { type: 'object', additionalProperties: true },
+  })
   @IsOptional()
   @IsArray()
   templateComponents?: Record<string, unknown>[];
 
+  @ApiPropertyOptional({ example: 0, minimum: 0, maximum: 86_400_000 })
   @IsOptional()
   @IsInt()
   @Min(0)

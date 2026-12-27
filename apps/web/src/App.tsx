@@ -7,9 +7,11 @@ import {
   MessagesSquare,
   Smartphone,
   Terminal,
+  Users,
   Webhook,
 } from 'lucide-react';
 import {
+  AdminUserSummary,
   ApiKeySummary,
   MessageSummary,
   OverviewStats,
@@ -25,16 +27,20 @@ import ApiKeysTab from './components/ApiKeysTab';
 import WebhooksTab from './components/WebhooksTab';
 import MessagesTab from './components/MessagesTab';
 import PlaygroundTab from './components/PlaygroundTab';
+import TeamTab from './components/TeamTab';
 
-type TabId = 'overview' | 'sessions' | 'api-keys' | 'webhooks' | 'messages' | 'playground';
+type TabId =
+  | 'overview'
+  | 'sessions'
+  | 'api-keys'
+  | 'webhooks'
+  | 'messages'
+  | 'playground'
+  | 'team';
 
 export default function App() {
-  const [user, setUser] = useState<{
-    id?: string;
-    email: string;
-    name: string;
-    role: string;
-  } | null>(null);
+  const [user, setUser] = useState<AdminUserSummary | null>(null);
+  const [authError, setAuthError] = useState('');
   const [authChecked, setAuthChecked] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>('overview');
 
@@ -71,12 +77,48 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const oauthCode = params.get('oauth_code');
+    const oauthError = params.get('oauth_error');
+
+    if (oauthCode || oauthError) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+
+    if (oauthError) {
+      setAuthError(oauthError);
+      setAuthChecked(true);
+      return;
+    }
+
+    if (oauthCode) {
+      apiFetch<{ accessToken: string; user: AdminUserSummary }>(
+        '/admin/auth/oauth/exchange',
+        {
+          method: 'POST',
+          body: JSON.stringify({ code: oauthCode }),
+        },
+      )
+        .then((res) => {
+          setToken(res.accessToken);
+          setUser(res.user);
+        })
+        .catch((err) => {
+          setToken(null);
+          setAuthError(
+            err instanceof Error ? err.message : 'OAuth login failed',
+          );
+        })
+        .finally(() => setAuthChecked(true));
+      return;
+    }
+
     const token = getToken();
     if (!token) {
       setAuthChecked(true);
       return;
     }
-    apiFetch<{ user: { email: string; name: string; role: string } }>('/admin/auth/me')
+    apiFetch<{ user: AdminUserSummary }>('/admin/auth/me')
       .then((res) => setUser(res.user))
       .catch(() => setToken(null))
       .finally(() => setAuthChecked(true));
@@ -120,7 +162,7 @@ export default function App() {
   }
 
   if (!user) {
-    return <LoginView onSuccess={(u) => setUser(u)} />;
+    return <LoginView initialError={authError} />;
   }
 
   const navItems: { id: TabId; label: string; icon: typeof LayoutDashboard }[] = [
@@ -130,6 +172,9 @@ export default function App() {
     { id: 'webhooks', label: 'Webhooks', icon: Webhook },
     { id: 'messages', label: 'Messages & DLQ', icon: MessagesSquare },
     { id: 'playground', label: 'API Playground', icon: Terminal },
+    ...(user.role === 'super_admin'
+      ? [{ id: 'team' as TabId, label: 'Team & Access', icon: Users }]
+      : []),
   ];
 
   return (
@@ -168,16 +213,28 @@ export default function App() {
         </nav>
 
         <div className="p-4 border-t border-slate-800 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-white truncate">{user.name}</p>
-            <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
+          <div className="flex items-center gap-2.5 min-w-0">
+            {user.avatarUrl && (
+              <img
+                src={user.avatarUrl}
+                alt={user.name}
+                className="w-7 h-7 rounded-full border border-slate-700 shrink-0"
+              />
+            )}
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-white truncate">{user.name}</p>
+              <p className="text-[11px] text-slate-400 truncate">
+                {user.email} · {user.role}
+              </p>
+            </div>
           </div>
           <button
             onClick={() => {
               setToken(null);
               setUser(null);
+              setAuthError('');
             }}
-            className="p-2 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-rose-400 cursor-pointer"
+            className="p-2 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-rose-400 cursor-pointer shrink-0"
             title="Sign Out"
           >
             <LogOut className="w-4 h-4" />
@@ -210,6 +267,9 @@ export default function App() {
           )}
           {activeTab === 'playground' && (
             <PlaygroundTab sessions={sessions} onSent={loadAll} />
+          )}
+          {activeTab === 'team' && user.role === 'super_admin' && (
+            <TeamTab currentUserId={user.id} />
           )}
         </div>
       </main>
