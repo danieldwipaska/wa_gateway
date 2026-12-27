@@ -13,9 +13,14 @@ import crypto from 'crypto';
 import type {
   AdminRole,
   AdminUserSummary,
+  AuthSettingsSummary,
   OAuthProvider,
 } from '@wa-gateway/shared';
 import { AdminUser, AdminUserDocument } from '../../schemas/admin-user.schema';
+import {
+  AuthSettings,
+  AuthSettingsDocument,
+} from '../../schemas/auth-settings.schema';
 
 export interface AdminJwtPayload {
   sub: string;
@@ -53,6 +58,8 @@ export class AuthService {
   constructor(
     @InjectModel(AdminUser.name)
     private readonly adminModel: Model<AdminUserDocument>,
+    @InjectModel(AuthSettings.name)
+    private readonly authSettingsModel: Model<AuthSettingsDocument>,
     private readonly jwtService: JwtService,
   ) {}
 
@@ -367,23 +374,75 @@ export class AuthService {
     };
   }
 
+  async getAuthSettings(): Promise<AuthSettingsSummary> {
+    const doc = await this.authSettingsModel
+      .findOne({ key: 'default' })
+      .lean();
+    return {
+      allowedEmailDomains: doc?.allowedEmailDomains || [],
+      defaultDomainRole: doc?.defaultDomainRole || 'operator',
+    };
+  }
+
+  async updateAuthSettings(patch: {
+    allowedEmailDomains?: string[];
+    defaultDomainRole?: AdminRole;
+  }): Promise<AuthSettingsSummary> {
+    const update: Record<string, unknown> = {};
+
+    if (patch.allowedEmailDomains !== undefined) {
+      const normalized = Array.from(
+        new Set(
+          patch.allowedEmailDomains
+            .map((d) => d.trim().toLowerCase().replace(/^@+/, ''))
+            .filter(Boolean),
+        ),
+      );
+
+      for (const domain of normalized) {
+        if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) {
+          throw new BadRequestException(`Invalid email domain: "${domain}"`);
+        }
+      }
+      update.allowedEmailDomains = normalized;
+    }
+
+    if (patch.defaultDomainRole !== undefined) {
+      update.defaultDomainRole = patch.defaultDomainRole;
+    }
+
+    const doc = await this.authSettingsModel
+      .findOneAndUpdate(
+        { key: 'default' },
+        { $set: update, $setOnInsert: { key: 'default' } },
+        { upsert: true, new: true },
+      )
+      .lean();
+
+    return {
+      allowedEmailDomains: doc?.allowedEmailDomains || [],
+      defaultDomainRole: doc?.defaultDomainRole || 'operator',
+    };
+  }
+
   private async authorizeAndUpsertUser(
     profile: VerifiedOAuthProfile,
   ): Promise<AdminUserSummary> {
     const superAdminEmails = this.parseCsv('OAUTH_SUPER_ADMIN_EMAILS');
-    const allowedEmails = this.parseCsv('OAUTH_ALLOWED_EMAILS');
-    const allowedDomains = this.parseCsv('OAUTH_ALLOWED_EMAIL_DOMAINS');
-    const allowedGithubUsers = this.parseCsv('OAUTH_ALLOWED_GITHUB_USERS');
+    const superAdminGithubUsers = this.parseCsv(
+      'OAUTH_SUPER_ADMIN_GITHUB_USERS',
+    ).map((u) => u.replace(/^@+/, ''));
+    const settings = await this.getAuthSettings();
 
     const emailDomain = profile.email.split('@')[1] || '';
-    const isEnvSuperAdmin = superAdminEmails.includes(profile.email);
-    const isEnvAllowed =
-      isEnvSuperAdmin ||
-      allowedEmails.includes(profile.email) ||
-      (emailDomain && allowedDomains.includes(emailDomain)) ||
+    const isEnvSuperAdmin =
+      superAdminEmails.includes(profile.email) ||
       (profile.provider === 'github' &&
         Boolean(profile.githubUsername) &&
-        allowedGithubUsers.includes(profile.githubUsername!));
+        superAdminGithubUsers.includes(profile.githubUsername!));
+    const isDomainAllowed = Boolean(
+      emailDomain && settings.allowedEmailDomains.includes(emailDomain),
+    );
 
     let existing = await this.adminModel.findOne({ email: profile.email });
     if (!existing && profile.githubUsername) {
@@ -398,12 +457,12 @@ export class AuthService {
       );
     }
 
-    if (!existing && !isEnvAllowed) {
+    if (!existing && !isEnvSuperAdmin && !isDomainAllowed) {
       this.logger.warn(
-        `Rejected OAuth login (${profile.provider}) for non-allowlisted user: ${profile.email}`,
+        `Rejected OAuth login (${profile.provider}) for unauthorized user: ${profile.email}`,
       );
       throw new ForbiddenException(
-        'Access denied: your account is not in the developer allowlist.',
+        'Access denied: ask a Super Admin to authorize your email or domain.',
       );
     }
 
@@ -417,10 +476,11 @@ export class AuthService {
         role: 'super_admin',
         isActive: true,
       });
-      role = superAdminCount === 0 ? 'super_admin' : 'operator';
-      if (role === 'super_admin') {
+      role =
+        superAdminCount === 0 ? 'super_admin' : settings.defaultDomainRole;
+      if (superAdminCount === 0) {
         this.logger.log(
-          `Promoted first allowlisted developer "${profile.email}" to super_admin`,
+          `Promoted first authorized developer "${profile.email}" to super_admin`,
         );
       }
     }

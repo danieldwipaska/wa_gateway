@@ -7,6 +7,10 @@ import * as path from 'path';
 
 import { OUTBOUND_QUEUE, WEBHOOK_QUEUE } from './common/queues.constants';
 import { AdminUser, AdminUserSchema } from './schemas/admin-user.schema';
+import {
+  AuthSettings,
+  AuthSettingsSchema,
+} from './schemas/auth-settings.schema';
 import { Session, SessionSchema } from './schemas/session.schema';
 import { ApiKey, ApiKeySchema } from './schemas/api-key.schema';
 import { Webhook, WebhookSchema } from './schemas/webhook.schema';
@@ -62,6 +66,7 @@ import {
     }),
     MongooseModule.forFeature([
       { name: AdminUser.name, schema: AdminUserSchema },
+      { name: AuthSettings.name, schema: AuthSettingsSchema },
       { name: Session.name, schema: SessionSchema },
       { name: ApiKey.name, schema: ApiKeySchema },
       { name: Webhook.name, schema: WebhookSchema },
