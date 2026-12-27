@@ -17,6 +17,11 @@ export interface AdminUserSummary {
   createdAt?: string;
 }
 
+export interface AuthSettingsSummary {
+  allowedEmailDomains: string[];
+  defaultDomainRole: AdminRole;
+}
+
 export type SessionStatus =
   | 'stopped'
   | 'initializing'

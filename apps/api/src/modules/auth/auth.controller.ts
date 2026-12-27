@@ -21,6 +21,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import {
+  IsArray,
   IsBoolean,
   IsEmail,
   IsIn,
@@ -80,6 +81,27 @@ class UpdateAdminUserDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+}
+
+class UpdateAuthSettingsDto {
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['mycompany.com'],
+    description: 'Verified email domains allowed to auto-provision via OAuth',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  allowedEmailDomains?: string[];
+
+  @ApiPropertyOptional({
+    enum: ['super_admin', 'operator'],
+    example: 'operator',
+    description: 'Default role assigned to newly auto-provisioned domain users',
+  })
+  @IsOptional()
+  @IsIn(['super_admin', 'operator'])
+  defaultDomainRole?: AdminRole;
 }
 
 @ApiTags('Admin Auth & Team')
@@ -197,5 +219,21 @@ export class AuthController {
     @Req() req: AuthenticatedAdminRequest,
   ) {
     return this.authService.removeUser(id, req.adminUser!.sub);
+  }
+
+  @Get('settings')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('super_admin')
+  @ApiBearerAuth()
+  getSettings() {
+    return this.authService.getAuthSettings();
+  }
+
+  @Patch('settings')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('super_admin')
+  @ApiBearerAuth()
+  updateSettings(@Body() dto: UpdateAuthSettingsDto) {
+    return this.authService.updateAuthSettings(dto);
   }
 }
