@@ -94,6 +94,11 @@ export class MessagesProcessor extends WorkerHost {
           templateComponents: payload.templateComponents as
             | Record<string, unknown>[]
             | undefined,
+          buttons: payload.buttons as
+            | { id: string; text: string; description?: string }[]
+            | undefined,
+          footer: payload.footer as string | undefined,
+          disableLinkPreview: payload.disableLinkPreview as boolean | undefined,
         },
       );
 

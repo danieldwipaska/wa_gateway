@@ -33,6 +33,9 @@ export interface EnqueueMessageInput {
   templateName?: string;
   templateLanguage?: string;
   templateComponents?: Record<string, unknown>[];
+  buttons?: { id: string; text: string; description?: string }[];
+  footer?: string;
+  disableLinkPreview?: boolean;
   delayMs?: number;
   idempotencyKey?: string;
 }
@@ -117,6 +120,9 @@ export class MessagesService {
         templateName: input.templateName,
         templateLanguage: input.templateLanguage,
         templateComponents: input.templateComponents,
+        buttons: input.buttons,
+        footer: input.footer,
+        disableLinkPreview: input.disableLinkPreview,
       },
       expiresAt,
     });

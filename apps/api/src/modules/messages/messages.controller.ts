@@ -21,6 +21,7 @@ import {
 } from '@nestjs/swagger';
 import {
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -115,6 +116,25 @@ class SendMessageDto {
   @IsOptional()
   @IsArray()
   templateComponents?: Record<string, unknown>[];
+
+  @ApiPropertyOptional({
+    type: 'array',
+    items: { type: 'object', additionalProperties: true },
+    description: 'Interactive quick-reply / list buttons (Baileys sessions)',
+  })
+  @IsOptional()
+  @IsArray()
+  buttons?: { id: string; text: string; description?: string }[];
+
+  @ApiPropertyOptional({ example: 'GPIB Immanuel Malang' })
+  @IsOptional()
+  @IsString()
+  footer?: string;
+
+  @ApiPropertyOptional({ example: false })
+  @IsOptional()
+  @IsBoolean()
+  disableLinkPreview?: boolean;
 
   @ApiPropertyOptional({ example: 0, minimum: 0, maximum: 86_400_000 })
   @IsOptional()

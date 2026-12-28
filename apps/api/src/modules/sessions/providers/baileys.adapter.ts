@@ -290,12 +290,36 @@ export class BaileysAdapter {
 
             const normalized = baileys.normalizeMessageContent(msg.message);
             const contentType = baileys.getContentType(normalized) || 'unknown';
-            const text =
+            let text =
               normalized?.conversation ||
               normalized?.extendedTextMessage?.text ||
               normalized?.imageMessage?.caption ||
               normalized?.documentMessage?.caption ||
               '';
+
+            if (!text && contentType === 'buttonsResponseMessage') {
+              text =
+                normalized?.buttonsResponseMessage?.selectedButtonId ||
+                normalized?.buttonsResponseMessage?.selectedDisplayText ||
+                '';
+            } else if (!text && contentType === 'listResponseMessage') {
+              text =
+                normalized?.listResponseMessage?.singleSelectReply
+                  ?.selectedRowId ||
+                normalized?.listResponseMessage?.title ||
+                '';
+            } else if (!text && contentType === 'templateButtonReplyMessage') {
+              text =
+                normalized?.templateButtonReplyMessage?.selectedId ||
+                normalized?.templateButtonReplyMessage?.selectedDisplayText ||
+                '';
+            } else if (!text && contentType === 'interactiveResponseMessage') {
+              const interactiveRes =
+                typeof baileys.getInteractiveResponse === 'function'
+                  ? baileys.getInteractiveResponse(normalized)
+                  : null;
+              text = interactiveRes?.id || interactiveRes?.text || '';
+            }
 
             await this.callbacks?.onInboundMessage(sessionId, {
               from: remoteJid,
@@ -429,7 +453,61 @@ export class BaileysAdapter {
     let sent: any;
     if (input.type === 'text' || input.type === 'template') {
       const text = input.text || `[Template: ${input.templateName || 'message'}]`;
-      sent = await sock.sendMessage(jid, { text });
+      const textPayload = input.disableLinkPreview
+        ? { text, linkPreview: null }
+        : { text };
+
+      if (
+        input.type === 'text' &&
+        Array.isArray(input.buttons) &&
+        input.buttons.length > 0
+      ) {
+        const buttons = input.buttons;
+        const nativeFlowButtons =
+          buttons.length <= 10
+            ? buttons.map((b) => ({
+                type: 'quick_reply',
+                text: String(b.text || b.id || 'Pilih').slice(0, 24),
+                id: String(b.id || b.text || ''),
+              }))
+            : [
+                {
+                  type: 'single_select',
+                  title: 'Pilih Menu / Dokumen',
+                  sections: [
+                    {
+                      title: 'Menu & Daftar Dokumen',
+                      rows: buttons.map((b) => ({
+                        title: String(b.text || b.id || 'Pilih').slice(0, 24),
+                        description: String(
+                          b.description || `Ketik: ${b.id}`,
+                        ).slice(0, 72),
+                        id: String(b.id || b.text || ''),
+                      })),
+                    },
+                  ],
+                },
+              ];
+
+        const interactivePayload = {
+          interactive: {
+            body: text,
+            footer: input.footer || '',
+            nativeFlow: { buttons: nativeFlowButtons },
+          },
+        };
+
+        try {
+          sent = await sock.sendMessage(jid, interactivePayload);
+        } catch (interactiveErr) {
+          this.logger.warn(
+            `Interactive button send failed for ${jid} on session ${sessionId}, falling back to plain text: ${(interactiveErr as Error).message}`,
+          );
+          sent = await sock.sendMessage(jid, textPayload);
+        }
+      } else {
+        sent = await sock.sendMessage(jid, textPayload);
+      }
     } else if (input.type === 'image') {
       const media = input.mediaBase64
         ? Buffer.from(input.mediaBase64, 'base64')
