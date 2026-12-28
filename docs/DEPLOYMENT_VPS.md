@@ -63,8 +63,19 @@ BAILEYS_AUTH_DIR=/var/www/wa_gateway/.baileys_auth
 META_WEBHOOK_VERIFY_TOKEN=<your-random-meta-verify-token>
 META_GRAPH_API_VERSION=v21.0
 
-BOOTSTRAP_ADMIN_EMAIL=admin@your-domain.com
-BOOTSTRAP_ADMIN_PASSWORD=<strong-initial-password>
+# Dashboard OAuth2 (register callback URLs: https://wa.your-domain.com/admin/auth/oauth/{github,google}/callback)
+API_PUBLIC_URL=https://wa.your-domain.com
+WEB_PUBLIC_URL=https://wa.your-domain.com
+
+GITHUB_CLIENT_ID=<your-prod-github-client-id>
+GITHUB_CLIENT_SECRET=<your-prod-github-client-secret>
+
+GOOGLE_CLIENT_ID=<your-prod-google-client-id>
+GOOGLE_CLIENT_SECRET=<your-prod-google-client-secret>
+
+# Bootstrap / Break-Glass Super Admins (additional developers & domains are managed in UI -> Team & Access)
+OAUTH_SUPER_ADMIN_EMAILS=you@your-domain.com
+OAUTH_SUPER_ADMIN_GITHUB_USERS=your-github-username
 
 # Leave empty in production when UI and API share the same domain via Nginx
 VITE_API_URL=

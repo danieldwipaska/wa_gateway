@@ -13,7 +13,7 @@ Environment=NODE_ENV=production
 Environment=HOST=127.0.0.1
 Environment=PORT=4000
 # Update Node binary path if using nvm/fnm/custom install (check with: which node)
-ExecStart=/usr/bin/node /var/www/wa_gateway/apps/api/dist/main.js
+ExecStart=/usr/bin/node /var/www/wa_gateway/apps/api/dist/src/main.js
 Restart=always
 RestartSec=10
 
