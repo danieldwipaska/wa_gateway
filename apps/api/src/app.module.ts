@@ -41,6 +41,7 @@ import {
 } from './modules/sessions/sessions.controller';
 import { MessagesService } from './modules/messages/messages.service';
 import { MessagesProcessor } from './modules/messages/messages.processor';
+import { WebstringService } from './modules/webstring/webstring.service';
 import {
   AdminMessagesController,
   HealthController,
@@ -136,6 +137,7 @@ import {
     SessionsService,
     MessagesService,
     MessagesProcessor,
+    WebstringService,
   ],
 })
 export class AppModule {}
