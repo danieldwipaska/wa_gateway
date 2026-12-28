@@ -68,7 +68,7 @@ export default function ApiKeysTab({
       <div>
         <h2 className="text-lg font-bold text-white">Scoped API Keys</h2>
         <p className="text-xs text-slate-400">
-          Issue isolated SHA-256 hashed API keys per client project (e.g. bahari-app, gire_web, gpib_bot)
+          Issue isolated SHA-256 hashed API keys per client project (e.g. order-service, support-bot, otp-auth)
         </p>
       </div>
 
@@ -101,7 +101,7 @@ export default function ApiKeysTab({
             <label className="block text-xs text-slate-400 mb-1">Client / Project Name</label>
             <input
               required
-              placeholder="e.g. bahari-app-prod"
+              placeholder="e.g. order-service-prod"
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"

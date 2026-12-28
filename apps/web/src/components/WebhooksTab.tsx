@@ -76,7 +76,7 @@ export default function WebhooksTab({
             <label className="block text-xs text-slate-400 mb-1">Name</label>
             <input
               required
-              placeholder="e.g. GPIB Bot Inbound"
+              placeholder="e.g. Support Bot Inbound"
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"

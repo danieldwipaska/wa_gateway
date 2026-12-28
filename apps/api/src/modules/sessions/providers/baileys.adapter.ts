@@ -20,6 +20,8 @@ export interface BaileysCallbacks {
     sessionId: string,
     data: {
       from: string;
+      isGroup: boolean;
+      participant?: string;
       messageId: string;
       type: string;
       text: string;
@@ -321,8 +323,15 @@ export class BaileysAdapter {
               text = interactiveRes?.id || interactiveRes?.text || '';
             }
 
+            const isGroup = remoteJid.endsWith('@g.us');
+            const participant: string | undefined = isGroup
+              ? msg.key?.participantAlt || msg.key?.participant || undefined
+              : undefined;
+
             await this.callbacks?.onInboundMessage(sessionId, {
               from: remoteJid,
+              isGroup,
+              ...(participant ? { participant } : {}),
               messageId: msg.key?.id || '',
               type: contentType,
               text,

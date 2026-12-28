@@ -147,7 +147,7 @@ export default function SessionsTab({
               <label className="block text-xs text-slate-400 mb-1">Session ID</label>
               <input
                 required
-                placeholder="e.g. bahari-receipts or otp-prod"
+                placeholder="e.g. support-bot or otp-prod"
                 value={sessionId}
                 onChange={(e) => setSessionId(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"
@@ -157,7 +157,7 @@ export default function SessionsTab({
               <label className="block text-xs text-slate-400 mb-1">Display Name</label>
               <input
                 required
-                placeholder="e.g. Bahari Receipt Bot"
+                placeholder="e.g. Customer Support Bot"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white"

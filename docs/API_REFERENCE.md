@@ -15,7 +15,7 @@ WA Gateway separates authentication into two strict surfaces:
    ```
    *(Bearer format `Authorization: Bearer wag_live_...` is also accepted.)*
 
-2. **Admin Control Plane API (`/admin/*`)**: Authenticate using a JWT obtained from `POST /admin/auth/login`:
+2. **Admin Control Plane API (`/admin/*`)**: Authenticate via GitHub/Google OAuth2 (`/admin/auth/oauth/:provider` -> `/admin/auth/oauth/exchange`) to obtain a Bearer JWT:
    ```http
    Authorization: Bearer <jwt_access_token>
    ```
@@ -45,6 +45,9 @@ WA Gateway separates authentication into two strict surfaces:
 | `templateName` | `string` | Conditional | Official Meta HSM template name (`type: "template"`) |
 | `templateLanguage` | `string` | No | Template language code (default: `id`) |
 | `templateComponents` | `array` | No | Meta Cloud template variable components |
+| `buttons` | `array` | No | Interactive quick-reply / list buttons (`{ id, text, description? }[]`, Baileys sessions) |
+| `footer` | `string` | No | Optional footer text for interactive messages (Baileys sessions) |
+| `disableLinkPreview` | `boolean` | No | Disable URL link preview generation (default: `false`) |
 | `delayMs` | `number` | No | Optional scheduled delay in milliseconds (0 – 86,400,000) |
 
 #### Example 1: Sending an OTP (Priority 1 + Auto-Expiry)
@@ -69,7 +72,7 @@ curl -X POST "http://localhost:4000/v1/messages" \
   -H "X-API-Key: wag_live_xxx" \
   -H "Idempotency-Key: receipt-INV-2026-0042" \
   -d '{
-    "sessionId": "bahari-wa",
+    "sessionId": "billing-wa",
     "to": "6281234567890",
     "type": "document",
     "lane": "transactional",
@@ -123,14 +126,15 @@ When you register a webhook in the UI, WA Gateway sends HTTP `POST` requests wit
 {
   "id": "42",
   "event": "message.inbound",
-  "sessionId": "gpib-bot",
+  "sessionId": "support-bot",
   "timestamp": "2026-12-25T00:15:00.000Z",
   "data": {
     "messageId": "in_1766598900000_x9y8z7",
     "from": "6281234567890@s.whatsapp.net",
+    "isGroup": false,
     "type": "conversation",
-    "text": "warta",
-    "pushName": "Daniel"
+    "text": "help",
+    "pushName": "Alex"
   }
 }
 ```
@@ -172,8 +176,12 @@ export function verifyWaGatewayWebhook(
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/admin/auth/login` | Authenticate admin and receive JWT |
+| `GET` | `/admin/auth/providers` | List enabled OAuth2 providers (`github`, `google`) |
+| `GET` | `/admin/auth/oauth/:provider` | Start OAuth2 login flow (`github` or `google`) |
+| `POST` | `/admin/auth/oauth/exchange` | Exchange one-time OAuth callback code for admin JWT |
 | `GET` | `/admin/auth/me` | Get current authenticated admin |
+| `GET/POST/PATCH/DELETE` | `/admin/auth/users` | Manage authorized developers & roles (`super_admin` only) |
+| `GET/PATCH` | `/admin/auth/settings` | Manage allowed email domains & default role (`super_admin` only) |
 | `GET` | `/admin/overview` | Live sessions, messages, BullMQ queues, & infra health |
 | `GET/POST` | `/admin/sessions` | List or create Baileys / Meta Cloud sessions |
 | `PATCH/DELETE` | `/admin/sessions/:sessionId` | Update anti-ban/Meta config or remove session |

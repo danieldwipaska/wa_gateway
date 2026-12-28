@@ -126,7 +126,7 @@ class SendMessageDto {
   @IsArray()
   buttons?: { id: string; text: string; description?: string }[];
 
-  @ApiPropertyOptional({ example: 'GPIB Immanuel Malang' })
+  @ApiPropertyOptional({ example: 'WA Gateway Support' })
   @IsOptional()
   @IsString()
   footer?: string;
