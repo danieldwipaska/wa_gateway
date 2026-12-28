@@ -273,7 +273,13 @@ export class BaileysAdapter {
           if (event.type !== 'notify') return;
           for (const msg of event.messages || []) {
             if (!msg.message || msg.key?.fromMe) continue;
-            const remoteJid: string = msg.key?.remoteJid || '';
+            const rawRemoteJid: string = msg.key?.remoteJid || '';
+            const remoteJidAlt: string = msg.key?.remoteJidAlt || '';
+            const remoteJid =
+              rawRemoteJid.endsWith('@lid') &&
+              remoteJidAlt.endsWith('@s.whatsapp.net')
+                ? remoteJidAlt
+                : rawRemoteJid;
             if (
               !remoteJid ||
               remoteJid === 'status@broadcast' ||

@@ -43,5 +43,9 @@ describe('phone number normalization', () => {
     );
     expect(toBaileysJid('081234567890')).toBe('6281234567890@s.whatsapp.net');
     expect(toBaileysJid('120363025@g.us')).toBe('120363025@g.us');
+    expect(normalizePhoneNumber('210582347239659@lid')).toBe(
+      '210582347239659@lid',
+    );
+    expect(toBaileysJid('210582347239659@lid')).toBe('210582347239659@lid');
   });
 });

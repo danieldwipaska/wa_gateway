@@ -12,8 +12,8 @@ export function normalizePhoneNumber(
   const trimmed = String(raw || '').trim();
   if (!trimmed) return '';
 
-  // Preserve group JIDs as-is
-  if (trimmed.endsWith('@g.us')) {
+  // Preserve group and WhatsApp LID JIDs as-is
+  if (trimmed.endsWith('@g.us') || trimmed.endsWith('@lid')) {
     return trimmed;
   }
 
@@ -30,7 +30,11 @@ export function normalizePhoneNumber(
 
 export function toBaileysJid(raw: string): string {
   const trimmed = String(raw || '').trim();
-  if (trimmed.endsWith('@g.us') || trimmed.endsWith('@s.whatsapp.net')) {
+  if (
+    trimmed.endsWith('@g.us') ||
+    trimmed.endsWith('@s.whatsapp.net') ||
+    trimmed.endsWith('@lid')
+  ) {
     return trimmed;
   }
   const normalized = normalizePhoneNumber(trimmed);
