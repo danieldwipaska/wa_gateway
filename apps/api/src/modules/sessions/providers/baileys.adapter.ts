@@ -14,7 +14,14 @@ export interface BaileysCallbacks {
   onStatusChange: (
     sessionId: string,
     status: SessionStatus,
-    extra?: { qrCodeDataUrl?: string; pairingCode?: string; phoneNumber?: string; lastError?: string },
+    extra?: {
+      qrCodeDataUrl?: string;
+      pairingCode?: string;
+      phoneNumber?: string;
+      lastError?: string;
+      authExpired?: boolean;
+      disconnectCode?: number;
+    },
   ) => Promise<void> | void;
   onInboundMessage: (
     sessionId: string,
@@ -239,13 +246,19 @@ export class BaileysAdapter {
               lastDisconnect?.error?.statusCode;
             const errMsg =
               lastDisconnect?.error?.message || `Disconnected (code ${statusCode ?? 'unknown'})`;
-            const loggedOut = statusCode === baileys.DisconnectReason.loggedOut;
+            const loggedOut =
+              statusCode === baileys.DisconnectReason.loggedOut ||
+              statusCode === baileys.DisconnectReason.forbidden;
 
             instance.qrCodeDataUrl = '';
             instance.status = 'disconnected';
             await this.callbacks?.onStatusChange(sessionId, 'disconnected', {
               qrCodeDataUrl: '',
-              lastError: loggedOut ? 'Logged out from WhatsApp device' : errMsg,
+              lastError: loggedOut
+                ? `WhatsApp authentication expired or logged out (code ${statusCode})`
+                : errMsg,
+              authExpired: loggedOut,
+              disconnectCode: typeof statusCode === 'number' ? statusCode : undefined,
             });
 
             if (!instance.manualStop && !loggedOut) {

@@ -20,6 +20,7 @@ import { Message, MessageDocument } from '../../schemas/message.schema';
 import { decryptSecret, encryptSecret } from '../../common/crypto.util';
 import { EventsGateway } from '../events/events.gateway';
 import { WebhooksService } from '../webhooks/webhooks.service';
+import { WebstringService } from '../webstring/webstring.service';
 import { BaileysAdapter } from './providers/baileys.adapter';
 import { MetaCloudAdapter } from './providers/meta-cloud.adapter';
 import {
@@ -50,6 +51,7 @@ export class SessionsService implements OnModuleInit, OnModuleDestroy {
     private readonly metaCloudAdapter: MetaCloudAdapter,
     private readonly eventsGateway: EventsGateway,
     private readonly webhooksService: WebhooksService,
+    private readonly webstringService: WebstringService,
   ) {}
 
   async onModuleInit() {
@@ -81,7 +83,19 @@ export class SessionsService implements OnModuleInit, OnModuleDestroy {
           status,
           phoneNumber: extra?.phoneNumber || '',
           lastError: extra?.lastError || '',
+          authExpired: Boolean(extra?.authExpired),
+          disconnectCode: extra?.disconnectCode ?? null,
         });
+
+        await this.webstringService
+          .handleSessionStatusChange({
+            sessionId,
+            status,
+            lastError: extra?.lastError || '',
+            authExpired: Boolean(extra?.authExpired),
+            disconnectCode: extra?.disconnectCode,
+          })
+          .catch(() => undefined);
       },
       onInboundMessage: async (sessionId, data) => {
         const messageId = `in_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
