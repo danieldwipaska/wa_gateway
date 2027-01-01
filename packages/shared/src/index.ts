@@ -95,8 +95,8 @@ export interface AntiBanConfig {
 
 export const DEFAULT_ANTI_BAN_CONFIG: AntiBanConfig = {
   maxMessagesPerMinute: 20,
-  minDelayMs: 800,
-  maxDelayMs: 2500,
+  minDelayMs: 1500,
+  maxDelayMs: 3500,
   simulateTyping: true,
   autoPauseOnDisconnect: true,
   otpTtlSeconds: 120,

@@ -3,12 +3,88 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as QRCode from 'qrcode';
 import pino from 'pino';
-import { SessionStatus } from '@wa-gateway/shared';
+import { DEFAULT_ANTI_BAN_CONFIG, SessionStatus } from '@wa-gateway/shared';
 import { toBaileysJid } from '../../../common/phone.util';
 import {
   WhatsAppSendInput,
   WhatsAppSendResult,
 } from './whatsapp-provider.interface';
+
+const INBOUND_DEDUPE_TTL_MS = 24 * 60 * 60 * 1000;
+const INBOUND_DEDUPE_MAX_ENTRIES = 10_000;
+const MAX_INBOUND_AGE_SECONDS = Math.max(
+  30,
+  parseInt(process.env.WA_INBOUND_MAX_AGE_SECONDS || '180', 10) || 180,
+);
+const MIN_OUTBOUND_DELAY_FLOOR_MS = Math.max(
+  500,
+  parseInt(process.env.WA_MIN_OUTBOUND_DELAY_MS || '1000', 10) || 1000,
+);
+const MAX_OUTBOUND_DELAY_CEILING_MS = 15_000;
+
+export function extractMessageTimestampSeconds(ts: unknown): number {
+  if (typeof ts === 'number' && Number.isFinite(ts)) {
+    return ts > 1_000_000_000_000 ? Math.floor(ts / 1000) : Math.floor(ts);
+  }
+  if (typeof ts === 'string' && ts.trim()) {
+    const parsed = Number(ts);
+    if (Number.isFinite(parsed)) {
+      return parsed > 1_000_000_000_000
+        ? Math.floor(parsed / 1000)
+        : Math.floor(parsed);
+    }
+  }
+  if (ts && typeof ts === 'object') {
+    const maybeLong = ts as { toNumber?: () => number; low?: number };
+    if (typeof maybeLong.toNumber === 'function') {
+      const val = maybeLong.toNumber();
+      if (Number.isFinite(val)) return Math.floor(val);
+    }
+    if (typeof maybeLong.low === 'number' && Number.isFinite(maybeLong.low)) {
+      return Math.floor(maybeLong.low);
+    }
+  }
+  return 0;
+}
+
+export function isStaleInboundTimestamp(
+  messageTimestamp: unknown,
+  nowSeconds = Math.floor(Date.now() / 1000),
+  maxAgeSeconds = MAX_INBOUND_AGE_SECONDS,
+): boolean {
+  const msgSec = extractMessageTimestampSeconds(messageTimestamp);
+  if (msgSec <= 0) return false;
+  return nowSeconds - msgSec > maxAgeSeconds;
+}
+
+export function computeAntiBanDelayMs(
+  antiBan?: Partial<typeof DEFAULT_ANTI_BAN_CONFIG>,
+): number {
+  const minRaw =
+    antiBan?.minDelayMs !== undefined
+      ? Number(antiBan.minDelayMs)
+      : DEFAULT_ANTI_BAN_CONFIG.minDelayMs;
+  const maxRaw =
+    antiBan?.maxDelayMs !== undefined
+      ? Number(antiBan.maxDelayMs)
+      : DEFAULT_ANTI_BAN_CONFIG.maxDelayMs;
+
+  const min = Math.min(
+    MAX_OUTBOUND_DELAY_CEILING_MS,
+    Math.max(
+      MIN_OUTBOUND_DELAY_FLOOR_MS,
+      Number.isFinite(minRaw) ? minRaw : DEFAULT_ANTI_BAN_CONFIG.minDelayMs,
+    ),
+  );
+  const max = Math.min(
+    MAX_OUTBOUND_DELAY_CEILING_MS,
+    Math.max(
+      min,
+      Number.isFinite(maxRaw) ? maxRaw : DEFAULT_ANTI_BAN_CONFIG.maxDelayMs,
+    ),
+  );
+  return min + Math.floor(Math.random() * (max - min + 1));
+}
 
 export interface BaileysCallbacks {
   onStatusChange: (
@@ -34,6 +110,7 @@ export interface BaileysCallbacks {
       text: string;
       pushName?: string;
       timestamp: string;
+      messageTimestamp?: string;
     },
   ) => Promise<void> | void;
   onMessageStatus: (
@@ -63,10 +140,55 @@ const dynamicImportBaileys = new Function(
 export class BaileysAdapter {
   private readonly logger = new Logger(BaileysAdapter.name);
   private readonly instances = new Map<string, ActiveBaileysInstance>();
+  private readonly seenInboundMessages = new Map<string, number>();
+  private readonly sessionSendChains = new Map<string, Promise<unknown>>();
   private callbacks: BaileysCallbacks | null = null;
 
   registerCallbacks(callbacks: BaileysCallbacks) {
     this.callbacks = callbacks;
+  }
+
+  private markInboundSeen(sessionId: string, messageId: string): boolean {
+    if (!messageId) return false;
+    const now = Date.now();
+    if (this.seenInboundMessages.size >= INBOUND_DEDUPE_MAX_ENTRIES) {
+      for (const [k, ts] of this.seenInboundMessages.entries()) {
+        if (now - ts > INBOUND_DEDUPE_TTL_MS) {
+          this.seenInboundMessages.delete(k);
+        }
+      }
+      if (this.seenInboundMessages.size >= INBOUND_DEDUPE_MAX_ENTRIES) {
+        const oldestKey = this.seenInboundMessages.keys().next().value;
+        if (oldestKey) this.seenInboundMessages.delete(oldestKey);
+      }
+    }
+
+    const key = `${sessionId}:${messageId}`;
+    const existingTs = this.seenInboundMessages.get(key);
+    if (existingTs && now - existingTs <= INBOUND_DEDUPE_TTL_MS) {
+      return true;
+    }
+    this.seenInboundMessages.set(key, now);
+    return false;
+  }
+
+  private runWithSessionSendLock<T>(
+    sessionId: string,
+    task: () => Promise<T>,
+  ): Promise<T> {
+    const previous = this.sessionSendChains.get(sessionId) ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(task);
+    const tail = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.sessionSendChains.set(sessionId, tail);
+    void tail.finally(() => {
+      if (this.sessionSendChains.get(sessionId) === tail) {
+        this.sessionSendChains.delete(sessionId);
+      }
+    });
+    return next;
   }
 
   private getAuthDir(sessionId: string): string {
@@ -282,12 +404,25 @@ export class BaileysAdapter {
         'messages.upsert',
         async (event: {
           type: string;
+          requestId?: string;
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           messages: any[];
         }) => {
           if (event.type !== 'notify') return;
+          if (event.requestId) {
+            this.logger.debug(
+              `Ignoring PDO/sync messages.upsert (requestId=${event.requestId}) on session ${sessionId}`,
+            );
+            return;
+          }
+
+          const myJid: string = sock.user?.id || '';
+          const myLid: string = sock.user?.lid || '';
+
           for (const msg of event.messages || []) {
             if (!msg.message || msg.key?.fromMe) continue;
+            if (msg.messageStubType || msg.broadcast) continue;
+
             const rawRemoteJid: string = msg.key?.remoteJid || '';
             const remoteJidAlt: string = msg.key?.remoteJidAlt || '';
             const remoteJid =
@@ -295,16 +430,79 @@ export class BaileysAdapter {
               remoteJidAlt.endsWith('@s.whatsapp.net')
                 ? remoteJidAlt
                 : rawRemoteJid;
+
             if (
               !remoteJid ||
               remoteJid === 'status@broadcast' ||
-              remoteJid.endsWith('@newsletter')
+              remoteJid.endsWith('@broadcast') ||
+              remoteJid.endsWith('@newsletter') ||
+              baileys.isJidBroadcast?.(remoteJid) ||
+              baileys.isJidStatusBroadcast?.(remoteJid) ||
+              baileys.isJidNewsletter?.(remoteJid)
+            ) {
+              continue;
+            }
+
+            const isSelfJid =
+              (myJid &&
+                (baileys.areJidsSameUser?.(remoteJid, myJid) ||
+                  baileys.areJidsSameUser?.(rawRemoteJid, myJid))) ||
+              (myLid &&
+                (baileys.areJidsSameUser?.(remoteJid, myLid) ||
+                  baileys.areJidsSameUser?.(rawRemoteJid, myLid)));
+            if (isSelfJid) {
+              continue;
+            }
+
+            if (
+              msg.message.editedMessage ||
+              msg.message.protocolMessage ||
+              msg.message.reactionMessage ||
+              msg.message.pollUpdateMessage
             ) {
               continue;
             }
 
             const normalized = baileys.normalizeMessageContent(msg.message);
+            if (
+              !normalized ||
+              normalized.protocolMessage ||
+              normalized.reactionMessage ||
+              normalized.pollUpdateMessage
+            ) {
+              continue;
+            }
+
+            if (
+              typeof baileys.isRealMessage === 'function' &&
+              !baileys.isRealMessage(msg)
+            ) {
+              continue;
+            }
+
             const contentType = baileys.getContentType(normalized) || 'unknown';
+            if (contentType === 'senderKeyDistributionMessage') {
+              continue;
+            }
+
+            if (isStaleInboundTimestamp(msg.messageTimestamp)) {
+              const msgSec = extractMessageTimestampSeconds(
+                msg.messageTimestamp,
+              );
+              this.logger.debug(
+                `Ignoring stale inbound message ${msg.key?.id || ''} on ${sessionId} (age=${Math.floor(Date.now() / 1000) - msgSec}s)`,
+              );
+              continue;
+            }
+
+            const providerMsgId: string = msg.key?.id || '';
+            if (providerMsgId && this.markInboundSeen(sessionId, providerMsgId)) {
+              this.logger.debug(
+                `Ignoring duplicate inbound message ${providerMsgId} on ${sessionId}`,
+              );
+              continue;
+            }
+
             let text =
               normalized?.conversation ||
               normalized?.extendedTextMessage?.text ||
@@ -341,15 +539,26 @@ export class BaileysAdapter {
               ? msg.key?.participantAlt || msg.key?.participant || undefined
               : undefined;
 
+            const msgTimestampSec = extractMessageTimestampSeconds(
+              msg.messageTimestamp,
+            );
+
             await this.callbacks?.onInboundMessage(sessionId, {
               from: remoteJid,
               isGroup,
               ...(participant ? { participant } : {}),
-              messageId: msg.key?.id || '',
+              messageId: providerMsgId,
               type: contentType,
               text,
               pushName: msg.pushName || '',
               timestamp: new Date().toISOString(),
+              ...(msgTimestampSec > 0
+                ? {
+                    messageTimestamp: new Date(
+                      msgTimestampSec * 1000,
+                    ).toISOString(),
+                  }
+                : {}),
             });
           }
         },
@@ -438,6 +647,12 @@ export class BaileysAdapter {
 
   async resetAuth(sessionId: string): Promise<void> {
     await this.stopSession(sessionId);
+    const prefix = `${sessionId}:`;
+    for (const key of this.seenInboundMessages.keys()) {
+      if (key.startsWith(prefix)) {
+        this.seenInboundMessages.delete(key);
+      }
+    }
     const authDir = this.getAuthDir(sessionId);
     if (fs.existsSync(authDir)) {
       fs.rmSync(authDir, { recursive: true, force: true });
@@ -453,107 +668,114 @@ export class BaileysAdapter {
     sessionId: string,
     input: WhatsAppSendInput,
   ): Promise<WhatsAppSendResult> {
-    const instance = this.instances.get(sessionId);
-    if (!instance || !instance.sock || instance.status !== 'connected') {
-      throw new Error(`Baileys session "${sessionId}" is not connected`);
-    }
+    return this.runWithSessionSendLock(sessionId, async () => {
+      const instance = this.instances.get(sessionId);
+      if (!instance || !instance.sock || instance.status !== 'connected') {
+        throw new Error(`Baileys session "${sessionId}" is not connected`);
+      }
 
-    const jid = toBaileysJid(input.to);
-    const sock = instance.sock;
+      const jid = toBaileysJid(input.to);
+      const sock = instance.sock;
+      const antiBan = {
+        ...DEFAULT_ANTI_BAN_CONFIG,
+        ...(input.antiBan || {}),
+      };
 
-    // Optional anti-ban typing simulation + jitter
-    if (input.antiBan?.simulateTyping) {
-      const min = Math.max(0, input.antiBan.minDelayMs || 500);
-      const max = Math.max(min, input.antiBan.maxDelayMs || 1500);
-      const delay = min + Math.floor(Math.random() * (max - min + 1));
-      await sock.sendPresenceUpdate('composing', jid).catch(() => undefined);
-      await new Promise((r) => setTimeout(r, Math.min(delay, 5000)));
-      await sock.sendPresenceUpdate('paused', jid).catch(() => undefined);
-    }
+      // Always enforce anti-ban human-like delay + optional typing simulation
+      const delayMs = computeAntiBanDelayMs(antiBan);
+      if (antiBan.simulateTyping !== false) {
+        await sock.sendPresenceUpdate('composing', jid).catch(() => undefined);
+      }
+      await new Promise((r) => setTimeout(r, delayMs));
+      if (antiBan.simulateTyping !== false) {
+        await sock.sendPresenceUpdate('paused', jid).catch(() => undefined);
+      }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let sent: any;
-    if (input.type === 'text' || input.type === 'template') {
-      const text = input.text || `[Template: ${input.templateName || 'message'}]`;
-      const textPayload = input.disableLinkPreview
-        ? { text, linkPreview: null }
-        : { text };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let sent: any;
+      if (input.type === 'text' || input.type === 'template') {
+        const text =
+          input.text || `[Template: ${input.templateName || 'message'}]`;
+        const textPayload = input.disableLinkPreview
+          ? { text, linkPreview: null }
+          : { text };
 
-      if (
-        input.type === 'text' &&
-        Array.isArray(input.buttons) &&
-        input.buttons.length > 0
-      ) {
-        const buttons = input.buttons;
-        const nativeFlowButtons =
-          buttons.length <= 10
-            ? buttons.map((b) => ({
-                type: 'quick_reply',
-                text: String(b.text || b.id || 'Pilih').slice(0, 24),
-                id: String(b.id || b.text || ''),
-              }))
-            : [
-                {
-                  type: 'single_select',
-                  title: 'Pilih Menu / Dokumen',
-                  sections: [
-                    {
-                      title: 'Menu & Daftar Dokumen',
-                      rows: buttons.map((b) => ({
-                        title: String(b.text || b.id || 'Pilih').slice(0, 24),
-                        description: String(
-                          b.description || `Ketik: ${b.id}`,
-                        ).slice(0, 72),
-                        id: String(b.id || b.text || ''),
-                      })),
-                    },
-                  ],
-                },
-              ];
+        if (
+          input.type === 'text' &&
+          Array.isArray(input.buttons) &&
+          input.buttons.length > 0
+        ) {
+          const buttons = input.buttons;
+          const nativeFlowButtons =
+            buttons.length <= 10
+              ? buttons.map((b) => ({
+                  type: 'quick_reply',
+                  text: String(b.text || b.id || 'Pilih').slice(0, 24),
+                  id: String(b.id || b.text || ''),
+                }))
+              : [
+                  {
+                    type: 'single_select',
+                    title: 'Pilih Menu / Dokumen',
+                    sections: [
+                      {
+                        title: 'Menu & Daftar Dokumen',
+                        rows: buttons.map((b) => ({
+                          title: String(b.text || b.id || 'Pilih').slice(0, 24),
+                          description: String(
+                            b.description || `Ketik: ${b.id}`,
+                          ).slice(0, 72),
+                          id: String(b.id || b.text || ''),
+                        })),
+                      },
+                    ],
+                  },
+                ];
 
-        const interactivePayload = {
-          interactive: {
-            body: text,
-            footer: input.footer || '',
-            nativeFlow: { buttons: nativeFlowButtons },
-          },
-        };
+          const interactivePayload = {
+            interactive: {
+              body: text,
+              footer: input.footer || '',
+              nativeFlow: { buttons: nativeFlowButtons },
+            },
+          };
 
-        try {
-          sent = await sock.sendMessage(jid, interactivePayload);
-        } catch (interactiveErr) {
-          this.logger.warn(
-            `Interactive button send failed for ${jid} on session ${sessionId}, falling back to plain text: ${(interactiveErr as Error).message}`,
-          );
+          try {
+            sent = await sock.sendMessage(jid, interactivePayload);
+          } catch (interactiveErr) {
+            this.logger.warn(
+              `Interactive button send failed for ${jid} on session ${sessionId}, falling back to plain text: ${(interactiveErr as Error).message}`,
+            );
+            sent = await sock.sendMessage(jid, textPayload);
+          }
+        } else {
           sent = await sock.sendMessage(jid, textPayload);
         }
+      } else if (input.type === 'image') {
+        const media = input.mediaBase64
+          ? Buffer.from(input.mediaBase64, 'base64')
+          : { url: input.mediaUrl };
+        sent = await sock.sendMessage(jid, {
+          image: media,
+          caption: input.caption || input.text || '',
+        });
+      } else if (input.type === 'document') {
+        const media = input.mediaBase64
+          ? Buffer.from(input.mediaBase64, 'base64')
+          : { url: input.mediaUrl };
+        sent = await sock.sendMessage(jid, {
+          document: media,
+          mimetype: input.mimetype || 'application/pdf',
+          fileName: input.filename || 'document.pdf',
+          caption: input.caption || '',
+        });
       } else {
-        sent = await sock.sendMessage(jid, textPayload);
+        throw new Error(`Unsupported message type: ${input.type}`);
       }
-    } else if (input.type === 'image') {
-      const media = input.mediaBase64
-        ? Buffer.from(input.mediaBase64, 'base64')
-        : { url: input.mediaUrl };
-      sent = await sock.sendMessage(jid, {
-        image: media,
-        caption: input.caption || input.text || '',
-      });
-    } else if (input.type === 'document') {
-      const media = input.mediaBase64
-        ? Buffer.from(input.mediaBase64, 'base64')
-        : { url: input.mediaUrl };
-      sent = await sock.sendMessage(jid, {
-        document: media,
-        mimetype: input.mimetype || 'application/pdf',
-        fileName: input.filename || 'document.pdf',
-        caption: input.caption || '',
-      });
-    } else {
-      throw new Error(`Unsupported message type: ${input.type}`);
-    }
 
-    return {
-      providerMessageId: sent?.key?.id || `baileys_${Date.now()}`,
-    };
+      return {
+        providerMessageId: sent?.key?.id || `baileys_${Date.now()}`,
+      };
+    });
   }
 }

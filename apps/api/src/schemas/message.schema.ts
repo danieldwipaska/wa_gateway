@@ -76,3 +76,4 @@ export class Message {
 export const MessageSchema = SchemaFactory.createForClass(Message);
 MessageSchema.index({ sessionId: 1, createdAt: -1 });
 MessageSchema.index({ status: 1, createdAt: -1 });
+MessageSchema.index({ sessionId: 1, direction: 1, providerMessageId: 1 });

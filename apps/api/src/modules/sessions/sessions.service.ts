@@ -41,6 +41,7 @@ export interface CreateSessionInput {
 @Injectable()
 export class SessionsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SessionsService.name);
+  private readonly inFlightInboundKeys = new Set<string>();
 
   constructor(
     @InjectModel(Session.name)
@@ -98,33 +99,66 @@ export class SessionsService implements OnModuleInit, OnModuleDestroy {
           .catch(() => undefined);
       },
       onInboundMessage: async (sessionId, data) => {
-        const messageId = `in_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-        await this.messageModel.create({
-          messageId,
-          sessionId,
-          direction: 'inbound',
-          lane: 'transactional',
-          type: 'text',
-          to: sessionId,
-          from: data.from,
-          status: 'delivered',
-          providerMessageId: data.messageId,
-          payload: data,
-        });
+        const providerMsgId = String(data.messageId || '').trim();
+        const dedupeKey = providerMsgId ? `${sessionId}:${providerMsgId}` : '';
 
-        await this.sessionModel.updateOne(
-          { sessionId },
-          {
-            $inc: { 'stats.inboundCount': 1 },
-            $set: { 'stats.lastActivityAt': new Date() },
-          },
-        );
+        if (dedupeKey) {
+          if (this.inFlightInboundKeys.has(dedupeKey)) {
+            this.logger.debug(
+              `Duplicate in-flight inbound message ${providerMsgId} ignored for ${sessionId}`,
+            );
+            return;
+          }
+          this.inFlightInboundKeys.add(dedupeKey);
+        }
 
-        await this.webhooksService.dispatchEvent(sessionId, 'message.inbound', {
-          ...data,
-          providerMessageId: data.messageId,
-          messageId,
-        });
+        try {
+          if (providerMsgId) {
+            const alreadyRecorded = await this.messageModel.exists({
+              sessionId,
+              direction: 'inbound',
+              providerMessageId: providerMsgId,
+            });
+            if (alreadyRecorded) {
+              this.logger.debug(
+                `Duplicate inbound message ${providerMsgId} already exists in DB for ${sessionId}`,
+              );
+              return;
+            }
+          }
+
+          const messageId = `in_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          await this.messageModel.create({
+            messageId,
+            sessionId,
+            direction: 'inbound',
+            lane: 'transactional',
+            type: 'text',
+            to: sessionId,
+            from: data.from,
+            status: 'delivered',
+            providerMessageId: providerMsgId,
+            payload: data,
+          });
+
+          await this.sessionModel.updateOne(
+            { sessionId },
+            {
+              $inc: { 'stats.inboundCount': 1 },
+              $set: { 'stats.lastActivityAt': new Date() },
+            },
+          );
+
+          await this.webhooksService.dispatchEvent(sessionId, 'message.inbound', {
+            ...data,
+            providerMessageId: providerMsgId,
+            messageId,
+          });
+        } finally {
+          if (dedupeKey) {
+            this.inFlightInboundKeys.delete(dedupeKey);
+          }
+        }
       },
       onMessageStatus: async (sessionId, data) => {
         await this.messageModel.updateOne(
@@ -394,7 +428,10 @@ export class SessionsService implements OnModuleInit, OnModuleDestroy {
 
     return this.baileysAdapter.sendMessage(sessionId, {
       ...input,
-      antiBan: doc.antiBan,
+      antiBan: {
+        ...DEFAULT_ANTI_BAN_CONFIG,
+        ...(doc.antiBan || {}),
+      },
     });
   }
 
